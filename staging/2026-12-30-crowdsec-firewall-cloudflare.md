@@ -36,6 +36,7 @@ flowchart LR
     honeypot -->|reports| crowdsec["CrowdSec"]
     honeypot -.->|reports| abuse["AbuseIPDB"]
     crowdsec -->|blocklist| worker
+    worker -->|ip sync| cf["Cloudflare KV"]
 {% endmermaid %}
 
 ## A Firewall That Fits the Free Plan
@@ -114,7 +115,7 @@ The firewall runs on free tiers. The honeypot is the paid part, at roughly US$13
 
 ## What's Next
 
-The honeypot is live: CrowdSec's test request raised an alert in the Console, so detection works end to end. My next step is confirming the firewall's first sync and reporting is working correctly. I then want to investigate using AI to perform additional analysis on the honeypot logs.
+The honeypot is live: CrowdSec's test request raised an alert in the Console, so detection works end to end. Firewall's IP sync from CrowdSec and reporting is working correctly. Next I want to investigate using AI to perform additional analysis on the honeypot logs and extending to Cloudflare analytics.
 
 ## Source Code
 
