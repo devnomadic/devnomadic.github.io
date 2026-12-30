@@ -1,0 +1,126 @@
+---
+layout: post
+title: "CrowdSec Firewall on Cloudflare"
+description: "Blocking known attackers at the edge for free, and reporting new ones with a honeypot"
+date: 2026-12-30
+sitemap: false
+tags: [cloudflareWorkers, crowdSec, terraform, devSecOps, cyberSecurity]
+---
+
+# Building a CrowdSec Firewall on Cloudflare's Free Plan
+
+*Published: December 30, 2026*
+
+## 📝 TL;DR
+
+Built a small **CrowdSec firewall** on Cloudflare Workers, plus a **honeypot** that gives back. Key features:
+- 🛡️ **Edge blocking** of listed IPs with a `403`, on the free plan
+- 🍯 **Honeypot on Azure** that reports attackers to CrowdSec
+- 🚨 **Malicious IP reporting** for the attacks it catches (tested locally)
+- 🏗️ **Terraform** for the infrastructure
+- 🚀 **GitHub Actions** for deployment
+
+**Tech Stack:** Cloudflare Workers + KV, CrowdSec, AbuseIPDB, Azure App Service, Key Vault, Terraform, GitHub Actions
+
+---
+
+Writing this blog at the end of 2026 there has been a persistent barrage of cyber attacks on Australia businesses and institutions. Having some spare time I wanted to spend some time developing some additional protection for my domain and contribute to cyber OSS. The goal is I wanted my site to turn away known attackers before they reach it, without running a server for the job. [CrowdSec](https://www.crowdsec.net) publishes blocklists of malicious IPs, and Cloudflare Workers can check every request at the edge.
+
+## Architecture Overview
+
+{% mermaid %}
+flowchart LR
+    visitor([Visitors]) --> worker["Cloudflare Worker<br/>firewall"]
+    worker -->|allowed| site[(My website)]
+    bots([Attackers]) --> honeypot["Azure<br/>honeypot"]
+    honeypot -->|reports| crowdsec["CrowdSec"]
+    honeypot -.->|reports| abuse["AbuseIPDB"]
+    crowdsec -->|blocklist| worker
+    worker -->|ip sync| cf["Cloudflare KV"]
+{% endmermaid %}
+
+## A Firewall That Fits the Free Plan
+
+CrowdSec has an [official Cloudflare bouncer](https://docs.crowdsec.net/u/bouncers/cloudflare/), and it is worth a look if you want CAPTCHA challenges. I wrote a smaller Worker so Terraform could own every resource.
+
+The free plan allows [10 ms of CPU per run](https://developers.cloudflare.com/workers/platform/limits/), which shaped the design:
+
+- **One big string.** The list is stored in Workers KV as one IP per line, so the sync never parses it line by line.
+- **One pull a day.** CrowdSec's free Raw IP List allows [one pull every 24 hours](https://docs.crowdsec.net/u/integrations/rawiplist/). An hourly schedule retries failures.
+- **Fail open.** If the lookup breaks, visitors reach the site.
+- **An allowlist.** My own addresses are never blocked.
+
+A lookup is then just a text search:
+
+```javascript
+return list.includes(`\n${ip}\n`) || inRanges(ip, ranges);
+```
+
+On my laptop, syncing 50,000 IPs took about 3 ms of CPU. That is a local benchmark, not a measurement on Cloudflare.
+
+## Giving Back with a Honeypot
+
+Blocking with a list only consumes other people's reports. To contribute, you need the CrowdSec Security Engine watching logs that attackers hit.
+
+I put a decoy website and the engine in one container on an Azure App Service B1 plan. It serves fake login pages, and everything else returns "not found":
+
+| Request | What an attacker sees |
+| --- | --- |
+| `/` | A home page |
+| `/admin` | A login page where every attempt fails |
+| `/wp-login.php` | A WordPress-style login that never succeeds |
+| Anything else | "Not found", which is what gives probing away |
+
+The engine reads the web server's access log with CrowdSec's nginx and WordPress rules. In local tests, it caught page probing, WordPress password guessing and login brute force.
+
+Since this app is built to be attacked, it gets very little. Its identity can read and write secrets in one Key Vault, which holds only the engine's CrowdSec credentials. A rebuilt app can then keep the same engine identity.
+
+That is a tradeoff: someone who breaks in could tamper with that secret.
+
+The app's address has a random ending that changes only when I ask, by changing one variable and redeploying.
+
+One thing I did not expect: contributing does not add more blocklists on the free plan. It can earn a larger [Community Blocklist](https://docs.crowdsec.net/docs/central_api/community_blocklist/), but only for Security Engines, so it does not reach the Cloudflare firewall.
+
+## Reporting to AbuseIPDB Too
+
+CrowdSec's HTTP notification plugin can send each ban to [AbuseIPDB](https://www.abuseipdb.com) as well. The report carries the IP, a category and the scenario name, never the honeypot's address.
+
+A false report harms someone, so there are guardrails:
+- Only attacks my own engine detects are reported, not IPs from downloaded blocklists.
+- My own addresses are allowlisted.
+- CrowdSec's test request raises no ban, so it is not reported.
+
+I have tested this against a stand-in for AbuseIPDB. It is not live yet.
+
+## Testing Detections Safely
+
+CrowdSec has a [test request](https://docs.crowdsec.net/u/getting_started/health_check/) that raises an alert without banning anyone:
+
+```sh
+curl -I https://<your-honeypot>/crowdsec-test-NtktlJHV4TfBSK3wvlhiOBnl
+```
+
+Look for it under **Alerts**, not Decisions. An allowlisted address raises nothing, so send it from another connection.
+
+For real attack patterns, run the container locally with reporting turned off, so you never report yourself.
+
+## Cost and Limits
+
+The firewall runs on free tiers. The honeypot is the paid part, at roughly US$13 a month for the B1 plan, depending on region.
+
+- The free Workers plan caps requests at 100,000 a day.
+- The list blocks single IPs and ranges, not countries or networks.
+- The honeypot only sees web attacks, not SSH or other ports.
+- Reporting an attacker does not guarantee it appears on your blocklist.
+
+## What's Next
+
+The honeypot is live: CrowdSec's test request raised an alert in the Console, so detection works end to end. Firewall's IP sync from CrowdSec and reporting is working correctly. Next I want to investigate using AI to perform additional analysis on the honeypot logs and extending to Cloudflare analytics.
+
+## Source Code
+
+The Worker, Terraform and workflows are on GitHub: [devnomadic/CrowdSecFirewall](https://github.com/devnomadic/CrowdSecFirewall).
+
+## 📋 Changelog
+
+- **2026-12-30:** Initial draft

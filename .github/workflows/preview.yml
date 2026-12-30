@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   build:
+    # A merged PR is deployed by pages.yml.
+    if: github.event.pull_request.merged != true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
