@@ -29,42 +29,13 @@ Writing this blog at the end of 2026 there has been a persistent barrage of cybe
 ## Architecture Overview
 
 {% mermaid %}
-flowchart TB
-    visitor([Visitor])
-    bots([Scanners and bots])
-    site[(My website)]
-
-    subgraph cf["Cloudflare"]
-        worker["Worker<br/>blocks listed IPs"]
-        cron["Cron trigger<br/>hourly"]
-        kv[("Workers KV<br/>blocklist")]
-        r2[("R2<br/>Terraform state")]
-    end
-
-    subgraph az["Azure"]
-        app["App Service B1<br/>decoy site + CrowdSec engine"]
-        vault[("Key Vault<br/>engine credentials")]
-    end
-
-    crowdsec["CrowdSec"]
-    abuse["AbuseIPDB"]
-    gha["GitHub Actions<br/>+ Terraform"]
-
-    visitor --> worker
-    worker -->|listed IP: 403| visitor
-    worker -->|otherwise| site
-    cron --> worker
-    worker <--> kv
-    worker -->|pull at most daily| crowdsec
-
-    bots --> app
-    app <-->|managed identity| vault
-    app -->|attack signals| crowdsec
-    app -.->|ban reports| abuse
-
-    gha -.->|deploys| cf
-    gha -.->|deploys| az
-    gha -.->|state| r2
+flowchart LR
+    visitor([Visitors]) --> worker["Cloudflare Worker<br/>firewall"]
+    worker -->|allowed| site[(My website)]
+    bots([Attackers]) --> honeypot["Azure<br/>honeypot"]
+    honeypot -->|reports| crowdsec["CrowdSec"]
+    honeypot -.->|reports| abuse["AbuseIPDB"]
+    crowdsec -->|blocklist| worker
 {% endmermaid %}
 
 ## A Firewall That Fits the Free Plan
