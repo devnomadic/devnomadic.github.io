@@ -103,28 +103,6 @@ Look for it under **Alerts**, not Decisions. An allowlisted address raises nothi
 
 For real attack patterns, run the container locally with reporting turned off, so you never report yourself.
 
-## Lessons Learned
-
-### 1. Empty settings give vague errors
-
-A missing GitHub variable surfaced as a confusing Terraform message. The workflows now list every missing value up front.
-
-### 2. New container packages are private
-
-Azure could not pull the image, and the site returned 503 until I made the package public.
-
-### 3. Blocklists attach to a target
-
-I first subscribed mine to the honeypot engine, where they did nothing for the firewall. They belong on the Raw IP List integration.
-
-### 4. GitHub's sign-in format changed
-
-Newer repositories include numeric IDs in the [identity Azure checks](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-github-immutable-subjects).
-
-### 5. AI-assisted development
-
-I built this with **Claude Code**, which wrote the Worker, Terraform and workflows, and helped me debug the deployment.
-
 ## Cost and Limits
 
 The firewall runs on free tiers. The honeypot is the paid part, at roughly US$13 a month for the B1 plan, depending on region.
