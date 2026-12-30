@@ -3,7 +3,6 @@ layout: post
 title: "CrowdSec Firewall on Cloudflare"
 description: "Blocking known attackers at the edge for free, and reporting new ones with a honeypot"
 date: 2026-12-30
-sitemap: false
 tags: [cloudflareWorkers, crowdSec, terraform, devSecOps, cyberSecurity]
 ---
 
