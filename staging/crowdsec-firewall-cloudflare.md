@@ -16,7 +16,7 @@ tags: [cloudflareWorkers, crowdSec, terraform, devSecOps, cyberSecurity]
 Built a small **CrowdSec firewall** on Cloudflare Workers, plus a **honeypot** that gives back. Key features:
 - 🛡️ **Edge blocking** of listed IPs with a `403`, on the free plan
 - 🍯 **Honeypot on Azure** that reports attackers to CrowdSec
-- 🚨 **AbuseIPDB reporting** for the attacks it catches (tested locally)
+- 🚨 **Malicious IP reporting** for the attacks it catches (tested locally)
 - 🏗️ **Terraform** for the infrastructure
 - 🚀 **GitHub Actions** for deployment
 
@@ -61,7 +61,16 @@ On my laptop, syncing 50,000 IPs took about 3 ms of CPU. That is a local benchma
 
 Blocking with a list only consumes other people's reports. To contribute, you need the CrowdSec Security Engine watching logs that attackers hit.
 
-I put a decoy website and the engine in one container on an Azure App Service B1 plan. It serves fake login pages, and everything else returns "not found". In local tests, the engine caught page probing, WordPress password guessing and login brute force.
+I put a decoy website and the engine in one container on an Azure App Service B1 plan. It serves fake login pages, and everything else returns "not found":
+
+| Request | What an attacker sees |
+| --- | --- |
+| `/` | A home page |
+| `/admin` | A login page where every attempt fails |
+| `/wp-login.php` | A WordPress-style login that never succeeds |
+| Anything else | "Not found", which is what gives probing away |
+
+The engine reads the web server's access log with CrowdSec's nginx and WordPress rules. In local tests, it caught page probing, WordPress password guessing and login brute force.
 
 Since this app is built to be attacked, it gets very little. Its identity can read and write secrets in one Key Vault, which holds only the engine's CrowdSec credentials. A rebuilt app can then keep the same engine identity.
 
@@ -127,7 +136,7 @@ The firewall runs on free tiers. The honeypot is the paid part, at roughly US$13
 
 ## What's Next
 
-The honeypot is enrolled and waiting for its first alert. My next step is confirming the firewall's first sync and reporting is working correctly. I then want to investigate using AI to perform additional analysis on the honeypot logs.
+The honeypot is live: CrowdSec's test request raised an alert in the Console, so detection works end to end. My next step is confirming the firewall's first sync and reporting is working correctly. I then want to investigate using AI to perform additional analysis on the honeypot logs.
 
 ## Source Code
 
