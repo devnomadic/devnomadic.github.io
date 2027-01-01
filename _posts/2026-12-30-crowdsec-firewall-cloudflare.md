@@ -16,6 +16,7 @@ Built a small **CrowdSec firewall** on Cloudflare Workers, plus a **honeypot** t
 - 🛡️ **Edge blocking** of listed IPs with a `403`, on the free plan
 - 🍯 **Honeypot on Azure** that reports attackers to CrowdSec
 - 🚨 **Malicious IP reporting** for the attacks it catches (tested locally)
+- 🔎 **Traffic analysis** of my own site by the honeypot's engine
 - 🏗️ **Terraform** for the infrastructure
 - 🚀 **GitHub Actions** for deployment
 
@@ -31,6 +32,8 @@ Writing this blog at the end of 2026 there has been a persistent barrage of cybe
 flowchart LR
     visitor([Visitors]) --> worker["Cloudflare Worker<br/>firewall"]
     worker -->|allowed| site[(My website)]
+    worker -->|served requests| reporter["Reporting<br/>Worker"]
+    reporter -->|log lines| honeypot
     bots([Attackers]) --> honeypot["Azure<br/>honeypot"]
     honeypot -->|reports| crowdsec["CrowdSec"]
     honeypot -.->|reports| abuse["AbuseIPDB"]
@@ -61,24 +64,59 @@ On my laptop, syncing 50,000 IPs took about 3 ms of CPU. That is a local benchma
 
 Blocking with a list only consumes other people's reports. To contribute, you need the CrowdSec Security Engine watching logs that attackers hit.
 
-I put a decoy website and the engine in one container on an Azure App Service B1 plan. It serves fake login pages, and everything else returns "not found":
+I put a decoy website and the engine in one container on an Azure App Service B1 plan. It poses as a WordPress site with fake login pages, and most other requests return "not found":
 
 | Request | What an attacker sees |
 | --- | --- |
 | `/` | A home page |
 | `/admin` | A login page where every attempt fails |
 | `/wp-login.php` | A WordPress-style login that never succeeds |
+| `/xmlrpc.php` | Another login that always fails |
+| `/.git/` | What looks like an exposed repository, with no secrets in it |
 | Anything else | "Not found", which is what gives probing away |
 
-The engine reads the web server's access log with CrowdSec's nginx and WordPress rules. In local tests, it caught page probing, WordPress password guessing and login brute force.
+The engine reads the web server's access log with CrowdSec's nginx and WordPress rules. In local tests, it caught page probing and password guessing against both WordPress login pages. The XML-RPC one needed an extra CrowdSec scenario.
 
 Since this app is built to be attacked, it gets very little. Its identity can read and write secrets in one Key Vault, which holds only the engine's CrowdSec credentials. A rebuilt app can then keep the same engine identity.
 
 That is a tradeoff: someone who breaks in could tamper with that secret.
 
-The app's address has a random ending that changes only when I ask, by changing one variable and redeploying.
+The app has a fixed, ordinary-looking name, so the firewall can work out its address without waiting for the honeypot to deploy. It also runs no SSH server: Azure's newer browser terminal does not need one.
 
 One thing I did not expect: contributing does not add more blocklists on the free plan. It can earn a larger [Community Blocklist](https://docs.crowdsec.net/docs/central_api/community_blocklist/), but only for Security Engines, so it does not reach the Cloudflare firewall.
+
+## Analysing My Own Site's Traffic
+
+The honeypot only sees attackers who find it. The ones hitting my real site are more interesting.
+
+My first attempt was a second Worker with a handful of pattern rules of its own. It worked, but it looked at one request at a time, so it could not spot probing or password guessing. Rather than rebuild CrowdSec inside a Worker, I now send the requests to the engine I already run:
+
+{% mermaid %}
+flowchart LR
+    firewall["Firewall Worker"] -->|service binding| reporter["Reporting Worker"]
+    reporter -->|HTTPS and shared key| engine["CrowdSec engine<br/>on the honeypot"]
+    engine --> out["CrowdSec and AbuseIPDB"]
+{% endmermaid %}
+
+The Worker writes each request as an nginx log line, so CrowdSec's existing rules read it unchanged. Forwarding is off until I switch it on.
+
+What gets sent is limited on purpose:
+- **Sent:** IP, method, path, status and browser name (user agent).
+- **Not sent:** query strings, which can hold tokens or personal data. Some attacks hide there, so those go unnoticed.
+- **Never sent:** my own addresses, and requests the firewall already blocked. Otherwise an IP could be reported just for being on a list.
+
+In local tests it banned page probing, password guessing, requests for sensitive files and a known scanner, and left a normal visitor alone.
+
+The tradeoff is that the machine built to be attacked now sees my site's traffic, and real visitors are judged by the same rules as attackers.
+
+## What the Code Scans Caught
+
+I added SonarQube and turned on GitHub's AI code scanning. The AI scan found bugs in my firewall that my tests had missed:
+- One malformed list entry could switch off all blocking.
+- An IPv6 address written the long way never matched.
+- With one Cloudflare setting turned on, listed IPv6 addresses got through.
+
+All three are fixed and now have tests.
 
 ## Reporting to AbuseIPDB Too
 
@@ -114,7 +152,7 @@ The firewall runs on free tiers. The honeypot is the paid part, at roughly US$13
 
 ## What's Next
 
-The honeypot is live: CrowdSec's test request raised an alert in the Console, so detection works end to end. Firewall's IP sync from CrowdSec and reporting is working correctly. Next I want to investigate using AI to perform additional analysis on the honeypot logs and extending to Cloudflare analytics.
+The honeypot is live, and CrowdSec's test request raised an alert on it. The firewall's IP sync is working, and requests from my site now reach the engine. Next I want to watch what it flags, then investigate using AI for extra analysis of the logs and extending to Cloudflare analytics.
 
 ## Source Code
 
@@ -122,4 +160,5 @@ The Worker, Terraform and workflows are on GitHub: [devnomadic/CrowdSecFirewall]
 
 ## 📋 Changelog
 
+- **2027-01-02:** Added traffic analysis, code scan findings and decoy updates
 - **2026-12-30:** Initial draft
