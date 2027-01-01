@@ -85,9 +85,9 @@ The app has a fixed, ordinary-looking name, so the firewall can work out its add
 
 One thing I did not expect: contributing does not add more blocklists on the free plan. It can earn a larger [Community Blocklist](https://docs.crowdsec.net/docs/central_api/community_blocklist/), but only for Security Engines, so it does not reach the Cloudflare firewall.
 
-## Analysing My Own Site's Traffic
+## Analysing My Own Domain Traffic
 
-The honeypot only sees attackers who find it. The ones hitting my real site are more interesting.
+The honeypot only sees attackers who find it. The ones hitting my domain are more interesting.
 
 My first attempt was a second Worker with a handful of pattern rules of its own. It worked, but it looked at one request at a time, so it could not spot probing or password guessing. Rather than rebuild CrowdSec inside a Worker, I now send the requests to the engine I already run:
 
@@ -103,7 +103,7 @@ The Worker writes each request as an nginx log line, so CrowdSec's existing rule
 What gets sent is limited on purpose:
 - **Sent:** IP, method, path, status and browser name (user agent).
 - **Not sent:** query strings, which can hold tokens or personal data. Some attacks hide there, so those go unnoticed.
-- **Never sent:** my own addresses, and requests the firewall already blocked. Otherwise an IP could be reported just for being on a list.
+- **Never sent:** my own IP addresses, and requests the firewall already blocked. Otherwise an IP could be reported just for being on a list.
 
 In local tests it banned page probing, password guessing, requests for sensitive files and a known scanner, and left a normal visitor alone.
 
